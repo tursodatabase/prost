@@ -435,24 +435,44 @@ fn try_oneof(input: TokenStream) -> Result<TokenStream, Error> {
         quote!(#ident::#variant_ident(ref value) => { #encode })
     });
 
-    let merge = fields.iter().map(|(variant_ident, field)| {
+    let merge_signature = quote! {
+        (
+            field: &mut ::core::option::Option<#ident #ty_generics>,
+            tag: u32,
+            wire_type: ::prost::encoding::wire_type::WireType,
+            buf: &mut impl ::prost::bytes::Buf,
+            ctx: ::prost::encoding::DecodeContext,
+        ) -> ::core::result::Result<(), ::prost::DecodeError>
+    };
+
+    // Keep each variant's temporaries off the dispatcher's stack, even in debug builds.
+    let mut merge_fns = TokenStream::new();
+    let mut merge = TokenStream::new();
+    for (variant_ident, field) in &fields {
         let tag = field.tags()[0];
-        let merge = field.merge(quote!(value));
-        quote! {
-            #tag => {
+        let name = quote::format_ident!("__prost_merge_{}", variant_ident);
+        merge.extend(quote! {
+            #tag => Self::#name(field, tag, wire_type, buf, ctx),
+        });
+
+        let merge_value = field.merge(quote!(value));
+        merge_fns.extend(quote! {
+            #[inline(never)]
+            #[allow(non_snake_case, unused_variables)]
+            fn #name #merge_signature {
                 match field {
                     ::core::option::Option::Some(#ident::#variant_ident(ref mut value)) => {
-                        #merge
+                        #merge_value
                     },
                     _ => {
                         let mut owned_value = ::core::default::Default::default();
                         let value = &mut owned_value;
-                        #merge.map(|_| *field = ::core::option::Option::Some(#ident::#variant_ident(owned_value)))
+                        #merge_value.map(|_| *field = ::core::option::Option::Some(#ident::#variant_ident(owned_value)))
                     },
                 }
             }
-        }
-    });
+        });
+    }
 
     let encoded_len = fields.iter().map(|(variant_ident, field)| {
         let encoded_len = field.encoded_len(quote!(*value));
@@ -461,6 +481,8 @@ fn try_oneof(input: TokenStream) -> Result<TokenStream, Error> {
 
     let expanded = quote! {
         impl #impl_generics #ident #ty_generics #where_clause {
+            #merge_fns
+
             /// Encodes the message to a buffer.
             pub fn encode(&self, buf: &mut impl ::prost::bytes::BufMut) {
                 match *self {
@@ -469,16 +491,9 @@ fn try_oneof(input: TokenStream) -> Result<TokenStream, Error> {
             }
 
             /// Decodes an instance of the message from a buffer, and merges it into self.
-            pub fn merge(
-                field: &mut ::core::option::Option<#ident #ty_generics>,
-                tag: u32,
-                wire_type: ::prost::encoding::wire_type::WireType,
-                buf: &mut impl ::prost::bytes::Buf,
-                ctx: ::prost::encoding::DecodeContext,
-            ) -> ::core::result::Result<(), ::prost::DecodeError>
-            {
+            pub fn merge #merge_signature {
                 match tag {
-                    #(#merge,)*
+                    #merge
                     _ => unreachable!(concat!("invalid ", stringify!(#ident), " tag: {}"), tag),
                 }
             }
