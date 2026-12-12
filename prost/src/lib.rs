@@ -24,10 +24,14 @@ pub use crate::error::{DecodeError, EncodeError, UnknownEnumValue};
 pub use crate::message::Message;
 pub use crate::name::Name;
 
-// See `encoding::DecodeContext` for more info.
-// 100 is the default recursion limit in the C++ implementation.
+// Constrain stacker's psm dependency to versions that build on Rust 1.71.1.
+#[cfg(feature = "std")]
+use psm as _;
+
+// With std, match libpg_query's serialization limit.
+// Without std, keep the upstream limit because we can only count messages.
 #[cfg(not(feature = "no-recursion-limit"))]
-const RECURSION_LIMIT: u32 = 100;
+const RECURSION_LIMIT: u32 = if cfg!(feature = "std") { 10_000 } else { 100 };
 
 // Re-export #[derive(Message, Enumeration, Oneof)].
 // Based on serde's equivalent re-export [1], but enabled by default.

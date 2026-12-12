@@ -42,6 +42,10 @@ pub struct DecodeContext {
     /// crate with the `no-recursion-limit` feature.
     #[cfg(not(feature = "no-recursion-limit"))]
     recurse_count: u32,
+
+    /// Stack space to leave for unwinding and error handling.
+    #[cfg(all(feature = "std", not(feature = "no-recursion-limit")))]
+    stack_reserve: usize,
 }
 
 #[cfg(not(feature = "no-recursion-limit"))]
@@ -50,6 +54,9 @@ impl Default for DecodeContext {
     fn default() -> DecodeContext {
         DecodeContext {
             recurse_count: crate::RECURSION_LIMIT,
+            // Reserve at most a quarter of the available stack on small threads.
+            #[cfg(feature = "std")]
+            stack_reserve: (stacker::remaining_stack().unwrap_or(0) / 4).min(256 * 1024),
         }
     }
 }
@@ -65,6 +72,8 @@ impl DecodeContext {
     pub(crate) fn enter_recursion(&self) -> DecodeContext {
         DecodeContext {
             recurse_count: self.recurse_count - 1,
+            #[cfg(feature = "std")]
+            stack_reserve: self.stack_reserve,
         }
     }
 
@@ -83,10 +92,18 @@ impl DecodeContext {
     #[inline]
     pub(crate) fn limit_reached(&self) -> Result<(), DecodeError> {
         if self.recurse_count == 0 {
-            Err(DecodeError::new("recursion limit reached"))
-        } else {
-            Ok(())
+            return Err(DecodeError::new("recursion limit reached"));
         }
+
+        #[cfg(feature = "std")]
+        {
+            // On alternate stacks, such as shuttle tasks, zero means unknown.
+            let left = stacker::remaining_stack().unwrap_or(0);
+            if left != 0 && left < self.stack_reserve {
+                return Err(DecodeError::new("stack depth limit exceeded"));
+            }
+        }
+        Ok(())
     }
 
     #[cfg(feature = "no-recursion-limit")]
@@ -1305,6 +1322,20 @@ mod test {
         prop_assert_eq!(value, roundtrip_value);
 
         Ok(())
+    }
+
+    #[cfg(not(any(feature = "std", feature = "no-recursion-limit")))]
+    #[test]
+    fn no_std_recursion_limit() {
+        let mut ctx = DecodeContext::default();
+        for _ in 0..100 {
+            ctx.limit_reached().unwrap();
+            ctx = ctx.enter_recursion();
+        }
+        assert_eq!(
+            ctx.limit_reached(),
+            Err(DecodeError::new("recursion limit reached"))
+        );
     }
 
     #[test]

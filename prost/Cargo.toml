@@ -20,11 +20,15 @@ default = ["derive", "std"]
 derive = ["dep:prost-derive"]
 prost-derive = ["derive"]     # deprecated, please use derive feature instead
 no-recursion-limit = []
-std = []
+std = ["dep:stacker", "dep:psm"]
 
 [dependencies]
 bytes = { version = "1", default-features = false }
 prost-derive = { version = "0.13.5", path = "../prost-derive", optional = true }
+stacker = { version = "0.1", optional = true }
+# stacker accepts newer psm releases, but 0.1.29 added a Rust 2024
+# build dependency that Cargo 1.71.1 cannot read.
+psm = { version = ">=0.1.7, <0.1.29", optional = true }
 
 [dev-dependencies]
 criterion = { version = "0.5", default-features = false }

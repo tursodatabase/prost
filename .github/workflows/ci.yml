@@ -150,7 +150,7 @@ jobs:
       - name: test
         run: cargo test --features arbitrary
       - name: test no-default-features
-        run: cargo test -p prost-build -p prost-derive -p prost-types --no-default-features
+        run: cargo test -p prost -p prost-build -p prost-derive -p prost-types --no-default-features
 
   msrv:
     runs-on: ubuntu-latest

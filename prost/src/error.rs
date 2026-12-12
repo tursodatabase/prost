@@ -152,6 +152,7 @@ impl std::error::Error for UnknownEnumValue {}
 #[cfg(test)]
 mod test {
     use super::*;
+    use alloc::string::ToString;
 
     #[test]
     fn test_push() {
